@@ -156,7 +156,7 @@ bool DebugProtocol::CreateBreakpoint(const std::string& module, const std::strin
     return false;
   }
 
-  httplib::Params params;
+  std::multimap<std::string, std::string> params;
   params.emplace("module", module);
   params.emplace("typ", typ);
   params.emplace("line", std::to_string(line));
@@ -249,9 +249,13 @@ std::optional<std::string> DebugProtocol::Get(const std::string& part, bool hand
 }
 
 std::optional<std::string> DebugProtocol::Post(const std::string &part,
-                                               const httplib::Params &params) {
+                                               const std::multimap<std::string, std::string> &params) {
   const auto uri = fmt::format("/debug/v1/{}", part);
-  auto res = cli_->Post(uri, params);
+  httplib::Params hp;
+  for (const auto& [k, v] : params) {
+    hp.emplace(k, v);
+  }
+  auto res = cli_->Post(uri, hp);
   if (res) {
     if (res->status != 200) {
       // TODO(rushfan): Log error.

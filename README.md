@@ -10,17 +10,32 @@ for debugging WWIVbasic scripts.
    See https://github.com/wwivbbs/wwiv/blob/main/README.md for
    more information on building WWIV.
 
-2. You must build wwivdbg.  It builds with cmake and vcpkg, so is
-   relatively straightforward using commands like:
+2. You must build wwivdbg.  It builds with CMake (3.21 or later), Ninja
+   and vcpkg (a git submodule, used for all the dependencies).
+   `CMakePresets.json` defines one preset per platform and build type:
+
+   | Preset | Platform |
+   | ------ | -------- |
+   | `windows-x86-debug`, `windows-x86-release` | Windows, 32-bit MSVC |
+   | `windows-arm64-debug`, `windows-arm64-release` | Windows, ARM64 MSVC |
+   | `linux-debug`, `linux-release` | Linux or macOS, GCC/Clang |
+
+   Run `cmake --list-presets` to see the ones available on your machine.
+   Each preset builds into `_build/<preset-name>`.  The first configure
+   builds all of the dependencies, so expect it to take a while.
+
+   On Linux or macOS:
 
 ```shell
-
-mkdir _build
-cd _build 
-../cmake-config.sh 
-cmake --build .
-
+git submodule update --init
+cmake --preset linux-debug
+cmake --build --preset linux-debug
 ```
+
+   On Windows, run the same commands (using `windows-x86-debug` or
+   `windows-arm64-debug`) from a matching Visual Studio Native Tools
+   prompt, or open the folder in Visual Studio, which reads
+   `CMakePresets.json`.
 
 3. To execute a script in debug mode, use the following command:
 

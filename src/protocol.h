@@ -71,7 +71,6 @@ class TView;
 namespace httplib {
 class Client;
 class ContentReader;
-using Params = std::multimap<std::string, std::string>;
 class Response;
 class Request;
 class Server;
@@ -123,7 +122,7 @@ private:
   std::optional<std::string> Get(const std::string &part, bool handleError = true);
   std::optional<std::string> Delete(const std::string &part);
   std::optional<std::string> Post(const std::string &part);
-  std::optional<std::string> Post(const std::string &part, const httplib::Params& params);
+  std::optional<std::string> Post(const std::string &part, const std::multimap<std::string, std::string>& params);
 
   std::unique_ptr<httplib::Client> cli_;
   mutable std::mutex mu_;

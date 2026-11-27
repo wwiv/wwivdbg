@@ -1,0 +1,95 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/_build/${presetName}"
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "cl" }
+    },
+    {
+      "name": "windows-x86-base",
+      "hidden": true,
+      "inherits": "windows-base",
+      "description": "MSVC, 32-bit (x86). Run from an x86 Native Tools prompt, or let Visual Studio set the environment.",
+      "architecture": { "value": "x86", "strategy": "external" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x86-windows",
+        "WWIVDBG_ARCH": "x86"
+      }
+    },
+    {
+      "name": "windows-x86-debug",
+      "displayName": "Windows x86 Debug",
+      "inherits": "windows-x86-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-x86-release",
+      "displayName": "Windows x86 Release",
+      "inherits": "windows-x86-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "windows-arm64-base",
+      "hidden": true,
+      "inherits": "windows-base",
+      "description": "MSVC, ARM64. Run from an ARM64 Native Tools prompt, or let Visual Studio set the environment.",
+      "architecture": { "value": "arm64", "strategy": "external" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-windows",
+        "WWIVDBG_ARCH": "arm64"
+      }
+    },
+    {
+      "name": "windows-arm64-debug",
+      "displayName": "Windows ARM64 Debug",
+      "inherits": "windows-arm64-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-arm64-release",
+      "displayName": "Windows ARM64 Release",
+      "inherits": "windows-arm64-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "unix-base",
+      "hidden": true,
+      "inherits": "base",
+      "description": "GCC or Clang on Linux or macOS.",
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "environment": {
+        "VCPKG_FORCE_SYSTEM_BINARIES": "1"
+      }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Linux/macOS Debug",
+      "inherits": "unix-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux/macOS Release",
+      "inherits": "unix-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-x86-debug",     "configurePreset": "windows-x86-debug" },
+    { "name": "windows-x86-release",   "configurePreset": "windows-x86-release" },
+    { "name": "windows-arm64-debug",   "configurePreset": "windows-arm64-debug" },
+    { "name": "windows-arm64-release", "configurePreset": "windows-arm64-release" },
+    { "name": "linux-debug",         "configurePreset": "linux-debug" },
+    { "name": "linux-release",       "configurePreset": "linux-release" }
+  ]
+}

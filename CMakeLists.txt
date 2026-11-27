@@ -1,10 +1,20 @@
 cmake_minimum_required(VERSION 3.15)
 
-#set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake"
-#  CACHE STRING "Vcpkg toolchain file")
-
- set(CMAKE_TOOLCHAIN_FILE  ${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake
-  CACHE STRING "Vcpkg toolchain file")
+# Dependencies come from vcpkg (see vcpkg.json). This defaults to the vcpkg
+# submodule, but you can pass -DCMAKE_TOOLCHAIN_FILE=... to use a different
+# vcpkg install. The first configure builds all of the dependencies, so expect
+# it to take a while.
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+  # Fail early with a useful message instead of a confusing error later on.
+  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake")
+    message(FATAL_ERROR
+      "The vcpkg git submodule has not been checked out.\n"
+      "Run this from the top of the source tree and then configure again:\n"
+      "    git submodule update --init")
+  endif()
+  set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake"
+    CACHE FILEPATH "Vcpkg toolchain file")
+endif()
 
 project(wwivdbg CXX)
 set (CMAKE_CXX_STANDARD 20)
