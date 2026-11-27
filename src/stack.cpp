@@ -79,6 +79,7 @@ void TStackWindow::handleEvent(TEvent& event) {
       clearEvent(event);
       return;
     }
+    break;
   case cmBroadcastDebugStateChanged: {
     UpdateStack(debug_->stack());
     // DO NOT CLEAR clearEvent(event);

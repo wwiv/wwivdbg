@@ -45,6 +45,7 @@
 
 #include "srcview.h"
 #include "tvision/tv.h"
+#include <algorithm>
 #include <sstream>
 #include <string>
 
@@ -69,6 +70,27 @@ static std::vector<std::string> split_string_by_newline(const std::string& str) 
   return result;
 }
 
+// Expands tabs to 8-column tab stops and drops other control characters,
+// since they would otherwise render as glyphs. Bytes >= 128 are kept, so
+// UTF-8 text is passed through (char is unsigned on ARM, signed on x86, so
+// compare as unsigned char).
+static std::string replace_tabs(const std::string& l) {
+  std::string out;
+  out.reserve(l.size() + 20);
+  for (const auto c : l) {
+    const auto uc = static_cast<unsigned char>(c);
+    if (uc == '\t') {
+      // A tab always advances to the next tab stop.
+      do {
+        out.push_back(' ');
+      } while ((out.size() % 8) != 0);
+    } else if (uc >= 32 && uc != 127) {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
 void TWCSourceViewer::SetText(const std::string& text) {
   const auto lines = split_string_by_newline(text);
   SetText(lines);
@@ -76,40 +98,14 @@ void TWCSourceViewer::SetText(const std::string& text) {
 
 void TWCSourceViewer::SetText(const std::vector<std::string>& text) {
   lines = text;
-  auto max_line_len = 0;
+  size_t max_line_len = 0;
   for (const auto& l : lines) {
-    if (l.size() > max_line_len) {
-      max_line_len = l.size();
-    }
+    max_line_len = std::max(max_line_len, replace_tabs(l).size());
   }
-  setLimit(max_line_len, lines.size());
+  setLimit(static_cast<int>(max_line_len), static_cast<int>(lines.size()));
   draw();
 }
 
-// hacky way to fix up tabs and stuff since it renders as 'o'
-static std::string replace_tabs(const std::string& l) {
-  std::string out;
-  out.reserve(l.size() + 20);
-  for (const auto c : l) {
-    if (c < 0) {
-      // high ascii?
-    }
-    else if (c < 32) {
-      switch (c) {
-      case '\t': {
-        while ((out.size() % 8) != 0) {
-          out.push_back(' ');
-        }
-      } break;
-      }
-      // control chars?
-    }
-    else {
-      out.push_back(c);
-    }
-  }
-  return out;
-}
 
 void TWCSourceViewer::SetSelectedPosition(int pos, int row, int col) {
   pos_ = pos;
@@ -251,15 +247,15 @@ void TWCSourceViewer::draw() {
     TDrawBuffer b;
     b.moveChar(0, ' ', color, size.x);
     // make sure we have this line.
-    if (j < lines.size()) {
-      auto& l = lines.at(j);
+    if (j >= 0 && static_cast<size_t>(j) < lines.size()) {
+      // Work on a copy: the stored line must not change when scrolled.
+      // Expand tabs first so tab stops don't shift with the scroll position.
+      auto l = replace_tabs(lines[j]);
       if (delta.x >= static_cast<int>(l.size())) {
         l.clear();
+      } else {
+        l.erase(0, delta.x);
       }
-      else {
-        l = l.substr(delta.x);
-      }
-      l = replace_tabs(l);
       b.moveStr(0, l, color);
     }
     writeLine(0, i, size.x, 1, b);

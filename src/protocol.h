@@ -21,10 +21,8 @@
 #include <deque>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 // copied from wwiv
@@ -100,10 +98,10 @@ public:
   std::vector<std::string> stack() { return stack_; }
   Breakpoints& breakpoints() { return breakpoints_; }
   DebugState state() { return state_; }
+  // Applies a state JSON document from the server. Returns false if it
+  // could not be parsed.
   bool UpdateState(const std::string& state, bool fireEvent = true);
   bool UpdateState();
-  // Gets the state, good for being called asynchronously.
-  std::pair<std::string, bool> GetState();
   bool Attach();
   bool Detach();
   bool CreateBreakpoint(const std::string& module, const std::string& typ, int line);
@@ -115,17 +113,21 @@ public:
   void set_attached(bool a);
   void NewLineBreakpoint(const std::string& module, int line);
   void UpdateLocalBreakpoints();
+  // Takes effect on the next Attach().
   void setHost(const std::string& host) { host_ = host; }
+  // Takes effect on the next Attach().
   void setPort(int port) { port_ = port; }
+  const std::string& host() const { return host_; }
+  int port() const { return port_; }
 
 private:
-  std::optional<std::string> Get(const std::string &part, bool handleError = true);
+  std::optional<std::string> Get(const std::string &part);
   std::optional<std::string> Delete(const std::string &part);
   std::optional<std::string> Post(const std::string &part);
   std::optional<std::string> Post(const std::string &part, const std::multimap<std::string, std::string>& params);
 
+  // Only used from the UI thread. StatePoller has its own client.
   std::unique_ptr<httplib::Client> cli_;
-  mutable std::mutex mu_;
   TApplication* app_{ nullptr };
   TView* desktop_{ nullptr };
   std::string host_{ "127.0.0.1" };

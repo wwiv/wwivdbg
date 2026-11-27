@@ -91,9 +91,8 @@ void TFormColumn::updateLabelWidths() {
   }
 }
 
-TDialog* TFormColumn::insertLabelLeftTo(TDialog* dialog, int btnPad, int btnX, int y) {
+TDialog* TFormColumn::insertLabelLeftTo(TDialog* dialog, int y) {
   const int ctrlX = pad_ + labelWidth_ + pad_;
-  TRect lr(pad_, y, pad_ + labelWidth_, y + 1);
   for (auto& item : items_) {
     const auto bounds = item.control->getBounds();
     const auto height = bounds.b.y - bounds.a.y;
@@ -107,7 +106,7 @@ TDialog* TFormColumn::insertLabelLeftTo(TDialog* dialog, int btnPad, int btnX, i
   return dialog;
 }
 
-TDialog* TFormColumn::insertLabelBelowTo(TDialog* dialog, int btnPad, int btnX, int y) {
+TDialog* TFormColumn::insertLabelBelowTo(TDialog* dialog, int y) {
   TRect r(pad_, y, pad_ + std::max<int>(labelWidth_, controlWidth_), y + 1);
   for (const auto& item : items_) {
     auto lr = r;
@@ -123,12 +122,10 @@ TDialog* TFormColumn::insertLabelBelowTo(TDialog* dialog, int btnPad, int btnX, 
 
 TDialog* TFormColumn::insertTo(TDialog* dialog) {
   updateLabelWidths();
-  const int btnPad = pad_ + 1;
-  const int btnX = labelWidth_ + pad_ + controlWidth_ + btnPad;
   if (labelPos_ == TFormColumn::LabelPosition::left) {
-    return insertLabelLeftTo(dialog, btnPad, btnX, y_ + 2);
+    return insertLabelLeftTo(dialog, y_ + 2);
   }
-  return insertLabelBelowTo(dialog, btnPad, btnX, y_ + 2);
+  return insertLabelBelowTo(dialog, y_ + 2);
 }
 
 bool TFormColumn::selectFirstControl() {

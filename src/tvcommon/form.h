@@ -59,8 +59,8 @@ private:
     TView *control;
   };
 
-  TDialog* insertLabelLeftTo(TDialog* dialog, int btnPad, int btnX, int y);
-  TDialog* insertLabelBelowTo(TDialog* dialog, int btnPad, int btnX, int y);
+  TDialog* insertLabelLeftTo(TDialog* dialog, int y);
+  TDialog* insertLabelBelowTo(TDialog* dialog, int y);
 
   int x_{ 0 };
   int y_{ 0 };

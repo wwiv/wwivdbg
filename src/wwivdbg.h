@@ -18,20 +18,17 @@
 #define INCLUDED_WWIVDBG_WWIVDBG_H
 
 #include "tvision/tv.h"
-#include <chrono>
 #include <memory>
 #include <string>
-#include <mutex>
-#include <thread>
 
 class DebugProtocol;
+class StatePoller;
 
 class TMenuBar;
 class TStatusLine;
 class TEditWindow;
 class TDialog;
 
-class TBreakpointsWindow;
 class TBreakpointsWindow;
 class TSourceWindow;
 class TStackWindow;
@@ -44,7 +41,7 @@ struct Settings {
 class TDebuggerApp : public TApplication {
 
 public:
-  TDebuggerApp(int argc, char** argv);
+  TDebuggerApp();
   ~TDebuggerApp();
 
   virtual void handleEvent(TEvent& event) override;
@@ -80,13 +77,8 @@ private:
   TCommandSet attached_cmds_;
   TCommandSet detached_cmds_;
 
-  std::chrono::steady_clock::time_point last_state_update;
-  std::thread idle_thread;
-
-  std::mutex idle_mu_;
-  bool need_update_message_{ false };
-  bool async_update_remote_error_{ false };
-  bool async_thread_need_to_exit_{ false };
+  // Polls the debuggee's state in the background while attached.
+  std::unique_ptr<StatePoller> poller_;
 
   Settings settings_;
 };

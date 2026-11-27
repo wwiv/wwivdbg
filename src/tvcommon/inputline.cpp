@@ -45,18 +45,10 @@
 #include "fmt/format.h"
 #include "tvision/tv.h"
 #include "inputline.h"
-#include "../strings.h"
 #include <sstream>
 #include <string>
 
-template <size_t SIZE> 
-static bool to_char_array_trim(char(&out)[SIZE], const std::string& s) noexcept {
-  strncpy(out, s.c_str(), SIZE);
-  out[SIZE - 1] = '\0';
-  return s.size() <= SIZE;
-}
-
-void TFormInputLine::getData(void* rec) {
+void TFormInputLine::getData(void*) {
   // Fetch from internal model
 
   // elide warning about uint overflow.
@@ -68,7 +60,7 @@ void TFormInputLine::getData(void* rec) {
   }
 }
 
-void TFormInputLine::setData(void* rec) {
+void TFormInputLine::setData(void*) {
   // Set internal model
   auto x = std::make_unique<char[]>(maxLen);
   strncpy(x.get(), data_->c_str(), maxLen);
@@ -100,7 +92,7 @@ TFormCheckBoxes::TFormCheckBoxes(std::vector<CheckBoxItem>* items) noexcept
     setBounds(b);
 }
 
-void TFormCheckBoxes::getData(void* rec) {
+void TFormCheckBoxes::getData(void*) {
   int pos = 0;
   for (auto& item : *items_) {
     bool set = value & (1 << pos++);
@@ -108,7 +100,7 @@ void TFormCheckBoxes::getData(void* rec) {
   }
 }
 
-void TFormCheckBoxes::setData(void* rec) {  
+void TFormCheckBoxes::setData(void*) {  
   uint32_t v{ 0 };
   int pos = 0;
   for (const auto& item : *items_) {

@@ -41,7 +41,6 @@
 #define Uses_TStatusLine
 #define Uses_TSubMenu
 
-#include <chrono>
 #include <fstream>
 #include "tvision/tv.h"
 #include "tvcommon/form.h"
@@ -51,6 +50,7 @@
 #include "commands.h"
 #include "editor.h"
 #include "menu.h"
+#include "poller.h"
 #include "protocol.h"
 #include "source.h"
 #include "stack.h"
@@ -59,10 +59,8 @@
 #include "wwivdbg.h"
 #include <memory>
 #include <string>
-#include <thread>
 #include <nlohmann/json.hpp>
 
-using namespace std::chrono;
 
 
 void to_json(nlohmann::json& j, const Settings& p) {
@@ -102,20 +100,15 @@ void TDebuggerApp::getEvent(TEvent& event) {
 void TDebuggerApp::idle() { 
   TApplication::idle(); 
 
-  bool update = false;
-  bool error = false;
-  {
-    std::lock_guard lock(idle_mu_);
-    update = need_update_message_;
-    error = async_update_remote_error_;
-    need_update_message_ = false;
-    async_update_remote_error_ = false;
+  auto result = poller_->TakeResult();
+  if (!result || !debug_->attached()) {
+    return;
   }
-  if (error) {
-    // handle remote detaching.
+  if (result->error) {
+    // The remote went away or returned an error; treat it as detached.
+    debug_->set_attached(false);
     message(this, evBroadcast, cmDebugDetached, 0);
-  } else if (update) {
-    // handle updates if no errors.
+  } else if (debug_->UpdateState(result->body, false)) {
     messageInt(this, evBroadcast, cmBroadcastDebugStateChanged,
       eventDebugStateChangedNoUpdateLocation);
   }
@@ -206,7 +199,7 @@ TBreakpointsWindow *TDebuggerApp::findBreakpointsWindow() {
   return window;
 }
 
-TDebuggerApp::TDebuggerApp(int argc, char **argv)
+TDebuggerApp::TDebuggerApp()
     : TProgInit(TDebuggerApp::initStatusLine, TDebuggerApp::initMenuBar,
                 TDebuggerApp::initDeskTop),
       TApplication() {
@@ -225,32 +218,7 @@ TDebuggerApp::TDebuggerApp(int argc, char **argv)
   detached_cmds_ += cmDebugAttach;
   enableCommands(detached_cmds_);
 
-  last_state_update = std::chrono::steady_clock::now();
-  idle_thread = std::thread([this] {
-  while (true) {
-    if (debug_->attached()) {
-      auto s = debug_->GetState();
-      if (!s.second) {
-        // No error, update the state.
-        debug_->UpdateState(s.first, false);
-        std::lock_guard lock(idle_mu_);
-        need_update_message_ = true;
-      }
-      else if (s.second) {
-        std::lock_guard lock(idle_mu_);
-        async_update_remote_error_ = true;
-      }
-    }
-    {
-      std::lock_guard lock(idle_mu_);
-      if (async_thread_need_to_exit_) {
-        return;
-      }
-    }
-    std::this_thread::sleep_for(std::chrono::seconds(5));
-  }
-  });
-
+  poller_ = std::make_unique<StatePoller>();
 }
 
 using json = nlohmann::json;
@@ -258,9 +226,14 @@ static constexpr char SETTINGS_JSON_FILENAME[] = "wwivdbg.json";
 
 void TDebuggerApp::loadSettings() {
   std::ifstream f(SETTINGS_JSON_FILENAME);
-  if (f.is_open()) {
-    json data = json::parse(f);
-    settings_ = data.get<Settings>();
+  if (!f.is_open()) {
+    return;
+  }
+  try {
+    settings_ = json::parse(f).get<Settings>();
+  } catch (const json::exception&) {
+    // Ignore a damaged settings file and keep the defaults.
+    settings_ = Settings{};
   }
 }
 
@@ -272,13 +245,10 @@ void TDebuggerApp::saveSettings() {
   }
 }
 
-TDebuggerApp::~TDebuggerApp() { 
-  {
-    std::lock_guard lock(idle_mu_);
-    async_thread_need_to_exit_ = true;
-  }
-  idle_thread.join();
-  debug_.reset(); 
+TDebuggerApp::~TDebuggerApp() {
+  // Stop the poller thread before tearing down the protocol.
+  poller_.reset();
+  debug_.reset();
 }
 
 void TDebuggerApp::fileOpen() {
@@ -314,11 +284,13 @@ void TDebuggerApp::handleBroadcast(TEvent &event) {
     findSourceWindow();
     debug_->UpdateSource();
     debug_->UpdateLocalBreakpoints();
+    poller_->Start(debug_->host(), debug_->port());
 
     enableCommands(attached_cmds_);
     disableCommands(detached_cmds_);
   } break;
   case cmDebugDetached: {
+    poller_->Stop();
     enableCommands(detached_cmds_);
     disableCommands(attached_cmds_);
     message(this, evBroadcast, cmBroadcastDebugStateChanged, 0);
@@ -369,11 +341,6 @@ void TDebuggerApp::handleCommand(TEvent &event) {
     }
     break;
   case cmDebugAttach: {
-    {
-      std::lock_guard lock(idle_mu_);
-      async_update_remote_error_ = false;
-      need_update_message_ = false;
-    }
     if (!debug_->Attach()) {
       messageBox("Error attaching to BBS.", mfOKButton | mfError);
     }
@@ -391,23 +358,6 @@ void TDebuggerApp::handleCommand(TEvent &event) {
       debug_->setHost(settings_.host);
       debug_->setPort(settings_.port);
     }
-  } break;
-  case cmHelpFoo: {
-    auto *s = findSourceWindow();
-    s->SetText("this\nis\na\ntest\n\nHello\nWorld\nthis\nis\na\ntest\n\nHello\n"
-               "World\nthis\nis\na\ntest\n\nHello\nWorld\nthis\nis\na\ntest\n\n"
-               "Hello\nWorld\n\n");
-  } break;
-  case cmHelpNewBpDialog: {
-    Breakpoint b;
-    b.module = "FooModule";
-    b.line = 1222;
-    b.published = true;
-    b.remote_id = 2112;
-    b.hit_count = 11;
-    showInfoDialog(b);
-    clearEvent(event);
-
   } break;
   default:
     return;
@@ -462,8 +412,8 @@ bool TDebuggerApp::SettingsDialog() {
   return false;
 }
 
-int main(int argc, char **argv) {
-  TDebuggerApp editorApp(argc, argv);
+int main() {
+  TDebuggerApp editorApp;
   editorApp.run();
   editorApp.shutDown();
   return 0;

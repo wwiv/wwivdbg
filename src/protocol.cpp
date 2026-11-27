@@ -31,7 +31,7 @@
 DebugProtocol::DebugProtocol(TApplication *app, TView *desktop,
                              const std::string &host, int port)
     : app_(app), desktop_(desktop), host_(host), port_(port) {
-  cli_ = std::make_unique<httplib::Client>(host, port);
+  cli_ = std::make_unique<httplib::Client>(host_, port_);
 }
 
 DebugProtocol::~DebugProtocol() { 
@@ -50,33 +50,39 @@ bool DebugProtocol::UpdateSource() {
 
 using json = nlohmann::json;
 bool DebugProtocol::UpdateState(const std::string& s, bool fireEvent) {
-  {
-    std::lock_guard<std::mutex> lock(mu_);
+  try {
+    const json j = json::parse(s);
+    const auto& loc = j.at("location");
+    DebugState state = state_;
+    state.initial_module = j.at("initial_module").get<std::string>();
+    state.module = loc.at("module").get<std::string>();
+    state.pos = loc.at("pos").get<int>();
+    state.row = loc.at("row").get<int>();
+    state.col = loc.at("col").get<int>();
 
-    json j = json::parse(s);
-    const auto& loc = j["location"];
-    state_.initial_module = j["initial_module"].get<std::string>();
-    state_.module = loc["module"].get<std::string>();
-    state_.pos = loc["pos"].get<int>();
-    state_.row = loc["row"].get<int>();
-    state_.col = loc["col"].get<int>();
-
-    const auto& jvars = j["vars"];
-    variables_.clear();
-    for (const auto& v : jvars) {
-      variables_.push_back(v.get<Variable>());
+    std::vector<Variable> variables;
+    for (const auto& v : j.at("vars")) {
+      variables.push_back(v.get<Variable>());
     }
 
-    const auto& jstack = j["stack"];
-    stack_.clear();
-    for (const auto& v : jstack) {
-      stack_.push_back(v.get<std::string>());
+    std::vector<std::string> stack;
+    for (const auto& v : j.at("stack")) {
+      stack.push_back(v.get<std::string>());
     }
 
-    const auto& jbreakpoints = j["breakpoints"];
-    for (const auto& v : jbreakpoints) {
-      breakpoints_.UpdateRemote(v);
+    // Parse the breakpoints into a copy so a bad one leaves ours untouched.
+    auto breakpoints = breakpoints_;
+    for (const auto& v : j.at("breakpoints")) {
+      breakpoints.UpdateRemote(v);
     }
+
+    state_ = std::move(state);
+    variables_ = std::move(variables);
+    stack_ = std::move(stack);
+    breakpoints_ = std::move(breakpoints);
+  } catch (const json::exception&) {
+    // TODO(rushfan): Log error.
+    return false;
   }
 
   if (fireEvent) {
@@ -93,21 +99,13 @@ bool DebugProtocol::UpdateState() {
   return false;
 }
 
-std::pair<std::string, bool> DebugProtocol::GetState() {
-  if (auto state = Get("state", false)) {
-    return std::make_pair(state.value(), false);
-  }
-  return std::make_pair("", true);
-}
 
 
 bool DebugProtocol::attached() const {
-  std::lock_guard<std::mutex> lock(mu_);
   return attached_;
 }
 
 void DebugProtocol::set_attached(bool a) {
-  std::lock_guard<std::mutex> lock(mu_);
   attached_ = a;
   if (!attached_) {
     variables_.clear();
@@ -126,9 +124,15 @@ bool DebugProtocol::Attach() {
   if (attached()) {
     return false;
   }
+  // Use the current host and port, which may have changed in Settings.
+  cli_ = std::make_unique<httplib::Client>(host_, port_);
   if (auto body = Post("attach")) {
-    json j = json::parse(body.value());
-    state_.initial_module = j["initial_module"].get<std::string>();
+    try {
+      const json j = json::parse(body.value());
+      state_.initial_module = j.at("initial_module").get<std::string>();
+    } catch (const json::exception&) {
+      return false;
+    }
     set_attached(true);
     message(app_, evBroadcast, cmDebugAttached, 0);
     return true;
@@ -162,8 +166,11 @@ bool DebugProtocol::CreateBreakpoint(const std::string& module, const std::strin
   params.emplace("line", std::to_string(line));
 
   if (auto body = Post("breakpoint", params)) {
-    json j = json::parse(body.value());
-    breakpoints_.UpdateRemote(j);
+    try {
+      breakpoints_.UpdateRemote(json::parse(body.value()));
+    } catch (const json::exception&) {
+      return false;
+    }
     return true;
   }
   return false;
@@ -228,7 +235,7 @@ std::optional<std::string> DebugProtocol::Delete(const std::string& part) {
   return std::nullopt;
 }
 
-std::optional<std::string> DebugProtocol::Get(const std::string& part, bool handleError) {
+std::optional<std::string> DebugProtocol::Get(const std::string& part) {
   const auto uri = fmt::format("/debug/v1/{}", part);
   auto res = cli_->Get(uri);
   if (res) {
@@ -241,9 +248,7 @@ std::optional<std::string> DebugProtocol::Get(const std::string& part, bool hand
   // Server has gone away, let's detach
   if (res.error() == httplib::Error::Connection) {
     set_attached(false);
-    if (handleError) {
-      message(app_, evBroadcast, cmDebugDetached, 0);
-    }
+    message(app_, evBroadcast, cmDebugDetached, 0);
   }
   return std::nullopt;
 }
@@ -322,11 +327,12 @@ void from_json(const nlohmann::json& j, Variable& v) {
 ],
 */
 void Breakpoints::UpdateRemote(const nlohmann::json& b) {
-  std::string module = b["module"];
-  int line = b["line"];
-  std::string typ = b["typ"];
-  int64_t remote_id = b["id"];
-  int64_t hit_count = b["hit_count"];
+  // Throws nlohmann::json::exception if a field is missing or the wrong type.
+  const auto module = b.at("module").get<std::string>();
+  const auto line = b.at("line").get<int>();
+  const auto typ = b.at("typ").get<std::string>();
+  const auto remote_id = b.at("id").get<int>();
+  const auto hit_count = b.at("hit_count").get<int>();
 
   for (auto it = breakpoints.begin(); it != breakpoints.end(); ++it) {
     auto& lb = *it;
@@ -373,7 +379,7 @@ void Breakpoints::NewLocalLine(const std::string& module, int line) {
 }
 
 void DebugProtocol::NewLineBreakpoint(const std::string& module, int line) {
-  if (!attached_) {
+  if (!attached()) {
     breakpoints_.NewLocalLine(module, line);
     return;
   }

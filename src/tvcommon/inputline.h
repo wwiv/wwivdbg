@@ -26,6 +26,7 @@
 
 #include "tvision/tv.h"
 #include "fmt/format.h"
+#include <cerrno>
 #include <cstring>
 #include <optional>
 #include <limits>
@@ -38,6 +39,7 @@ namespace detail {
   template <typename T, typename std::enable_if<std::is_unsigned<T>::value, T>::type* = nullptr>
   T to_number(const std::string& s, int b = 10) {
     char* end;
+    errno = 0;
     auto result = strtoul(s.c_str(), &end, b);
     if (errno == ERANGE) {
       return 0;
@@ -54,6 +56,7 @@ namespace detail {
   template <typename T, typename std::enable_if<std::is_signed<T>::value, T>::type* = nullptr>
   T to_number(const std::string& s, int b = 10) {
     char* end;
+    errno = 0;
     auto result = strtol(s.c_str(), &end, b);
     if (errno == ERANGE) {
       return 0;
@@ -80,9 +83,10 @@ public:
     : TInputLine(bounds, maxLen, valid), data_(data) {}
   TFormInputLine(std::string* data, unsigned int maxLen, TValidator* valid = nullptr)
     : TInputLine(TRect(0, 0, 10, 1), maxLen, valid), data_(data) {}
-  virtual ~TFormInputLine() = default;
-  virtual void getData(void* rec);
-  virtual void setData(void* rec);
+  ~TFormInputLine() override = default;
+  // The data comes from the std::string passed in, so rec is unused.
+  void getData(void* rec) override;
+  void setData(void* rec) override;
 
 private:
   std::string* data_{ nullptr };
@@ -92,23 +96,28 @@ template <typename T,
           typename = typename std::enable_if<std::is_arithmetic<T>::value, T>::type>
 class TFormNumberInputLine : public TInputLine {
 
+  // Digits plus a sign.
+  static constexpr int kMaxLen = std::numeric_limits<T>::digits10 + 2;
+
 public:
   TFormNumberInputLine(const TRect& bounds, T* data, TValidator* valid)
-    : TInputLine(bounds, std::numeric_limits<T>::digits10 + 2, valid), data_(data) {}
+    : TInputLine(bounds, kMaxLen, valid), data_(data) {}
   TFormNumberInputLine(T* data, TValidator* valid)
-    : TFormNumberInputLine(TRect(0, 0, 10, 1), valid) {}
+    : TFormNumberInputLine(TRect(0, 0, 10, 1), data, valid) {}
   TFormNumberInputLine(T* data) : TFormNumberInputLine(TRect(0, 0, 10, 1), data, nullptr) {}
-  virtual ~TFormNumberInputLine() = default;
+  ~TFormNumberInputLine() override = default;
 
-  virtual void getData(void* rec) {
-    char x[std::numeric_limits<T>::digits10 + 2] = {};
+  // The data comes from the T* passed in, so rec is unused.
+  void getData(void*) override {
+    // TInputLine::getData copies maxLen + 1 bytes (including the NUL).
+    char x[kMaxLen + 1] = {};
     TInputLine::getData(&x);
-    *data_ = detail::to_number<int>(x);
+    *data_ = detail::to_number<T>(x);
   }
 
-  virtual void setData(void* rec) {
-    char x[std::numeric_limits<T>::digits10 + 2] = {};
-    const auto s = fmt::format("{:d}", *data_);
+  void setData(void*) override {
+    char x[kMaxLen + 1] = {};
+    const auto s = fmt::format("{}", *data_);
     detail::to_char_array_trim(x, s);
     TInputLine::setData(&x);
   }
@@ -122,8 +131,8 @@ class TFormCheckBoxesInteger : public TCheckBoxes {
 public:
   TFormCheckBoxesInteger(int32_t* data, TSItem* items) noexcept;
 
-  virtual void getData(void *rec) { *data_ = value; }
-  virtual void setData(void *rec) { value = *data_; }
+  void getData(void*) override { *data_ = value; }
+  void setData(void*) override { value = *data_; }
 
 private:
   int32_t* data_{ nullptr };
@@ -143,8 +152,8 @@ class TFormCheckBoxes : public TCheckBoxes {
 public:
   TFormCheckBoxes(std::vector<CheckBoxItem>* items) noexcept;
 
-  virtual void getData(void* rec);
-  virtual void setData(void* rec);
+  void getData(void* rec) override;
+  void setData(void* rec) override;
 
 private:
   std::vector<CheckBoxItem>* items_;

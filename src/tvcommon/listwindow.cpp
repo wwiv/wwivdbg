@@ -63,12 +63,13 @@ void TWCListViewer::setList(const std::vector<std::string>& l) {
 }
 
 void TWCListViewer::getText(char* dest, short item, short maxLen) {
-  if (item >= list.size()) {
-    strcpy(dest, "");
+  if (item < 0 || static_cast<size_t>(item) >= list.size() || maxLen < 0) {
+    dest[0] = '\0';
+    return;
   }
-  else {
-    strncpy(dest, list.at(item).c_str(), maxLen);
-  }
+  // Like TListBox::getText, dest holds maxLen chars plus the terminating NUL.
+  strncpy(dest, list[item].c_str(), maxLen);
+  dest[maxLen] = '\0';
 }
 
 bool TWCListViewer::isContextMenuTrigger(TEvent& event) {
