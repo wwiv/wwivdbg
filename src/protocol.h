@@ -44,13 +44,24 @@ public:
   int pos{0};
   int row{0};
   int col{0};
+  // "waiting", "running", "paused" or "finished". Empty when the BBS
+  // doesn't send it.
+  std::string status;
+
+  bool finished() const { return status == "finished"; }
+  bool running() const { return status == "running"; }
 
   void clear() {
     initial_module.clear();
     module.clear();
+    status.clear();
     pos = row = col = 0;
   }
 };
+
+// True when a and b name the same module. Module names are case insensitive,
+// and may use either '/' or '\\' between directories.
+bool SameModule(const std::string& a, const std::string& b);
 
 // Local
 struct Breakpoint {
@@ -93,13 +104,16 @@ public:
   DebugProtocol(TApplication* app, TView *desktop, const std::string &host, int port);
   ~DebugProtocol();
 
-  bool UpdateSource();
+  // Fetches the source of module (the current module when empty).
+  bool UpdateSource(const std::string& module = "", bool fireEvent = true);
   // Latest updated source
   std::string source() { return source_;  }
-  std::vector<Variable> vars() { return variables_; }
-  std::vector<std::string> stack() { return stack_; }
+  // The module source() is from.
+  std::string source_module() { return source_module_; }
+  std::vector<Variable> vars();
+  std::vector<std::string> stack();
   Breakpoints& breakpoints() { return breakpoints_; }
-  DebugState state() { return state_; }
+  DebugState state() const;
   bool UpdateState(const std::string& state, bool fireEvent = true);
   bool UpdateState();
   // Gets the state, good for being called asynchronously.
@@ -111,6 +125,8 @@ public:
   bool StepOver();
   bool TraceIn();
   bool Run();
+  // Ends the script.
+  bool Stop();
   bool attached() const;
   void set_attached(bool a);
   void NewLineBreakpoint(const std::string& module, int line);
@@ -133,6 +149,7 @@ private:
   bool attached_{false};
 
   std::string source_;
+  std::string source_module_;
   std::vector<Variable> variables_;
   std::vector<std::string> stack_;
   Breakpoints breakpoints_;

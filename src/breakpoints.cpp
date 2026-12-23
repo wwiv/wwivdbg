@@ -70,6 +70,8 @@ TBreakpointsWindow::TBreakpointsWindow(TRect r, const std::shared_ptr<DebugProto
       TWCListWindow(r, "Breakpoints", 0), debug_(debug) {
 
   insert(fp = new TBreakpointsPane(getClipRect().grow(-1, -1), nullptr, nullptr));
+  // Show the ones that already exist, not just ones added from now on.
+  UpdateBreakpointWindow();
 }
 
 TBreakpointsWindow ::~TBreakpointsWindow() = default;
@@ -103,8 +105,12 @@ void TBreakpointsWindow::handleCommandEvent(TEvent& event) {
     if (b.empty()) {
       return;
     }
+    if (index < 0 || static_cast<size_t>(index) >= b.size()) {
+      return;
+    }
     const auto remote_id = b.at(index).remote_id;
-    if (!debug_->DeleteBreakpoint(remote_id)) {
+    // One that was never sent to the BBS only needs removing here.
+    if (b.at(index).published && !debug_->DeleteBreakpoint(remote_id)) {
       messageBox("Failed to delete breakpoint on the server", mfOKButton | mfError);
       clearEvent(event);
       return;
@@ -143,7 +149,7 @@ void TBreakpointsWindow::UpdateBreakpointWindow() {
       continue;
     }
     const auto l =
-      fmt::format("{:<15} | {:<6} | {:04d}", b.module, b.typ, b.line);
+      fmt::format("{:<15} | {:<6} | {:04d} | hits: {}", b.module, b.typ, b.line, b.hit_count);
     lines.emplace_back(l);
   }
   fp->setList(lines);
@@ -154,6 +160,7 @@ void showInfoDialog(Breakpoint& bp) {
   c.add("~M~odule:", new TFormInputLine(&bp.module, 128));
   c.add("~L~ine:", new TFormNumberInputLine(&bp.line));
   c.add("~R~emote ID:", new TFormNumberInputLine(&bp.remote_id));
+  c.add("~H~it count:", new TFormNumberInputLine(&bp.hit_count));
 
   std::vector<CheckBoxItem> items;
   items.emplace_back("Yes", &bp.published);

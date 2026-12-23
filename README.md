@@ -49,7 +49,26 @@ The ```-d``` command line parameter will cause *every* script invocation
 to wait for the debuger to attach before executing, so only use it when
 you are running and debuging things locally as sysop.
 
-4. Screenshots
+4. Using the debugger
+
+   Attach from the Debug menu. The source window follows the script into
+   the files it IMPORTs, and its title shows whether the script is paused,
+   running or finished.
+
+   | Key | Does |
+   | --- | ---- |
+   | F7 | Trace into: run one statement, stepping into functions |
+   | F8 | Step over: run to the next statement at the same depth |
+   | F9 | Run to the next breakpoint |
+   | Ctrl-F2 | Stop the script |
+   | Ctrl-B | Add a breakpoint on the cursor's line (or right-click) |
+
+   Modules are named by their file, relative to the scripts directory
+   (`hello.bas`, `lib/util.bas`), not by upper-case module names. See
+   [DEBUGGER.md](https://github.com/wwivbbs/wwiv/blob/main/wwivbasic/docs/DEBUGGER.md)
+   for the BBS side and its HTTP API.
+
+5. Screenshots
 
 ![About](./docs/images/about.png)
 

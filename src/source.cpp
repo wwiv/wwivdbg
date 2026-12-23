@@ -24,6 +24,7 @@
 #define Uses_TEditWindow
 #define Uses_TFileDialog
 #define Uses_TFileEditor
+#define Uses_TFrame
 #define Uses_THistory
 #define Uses_TIndicator
 #define Uses_TInputLine
@@ -110,6 +111,18 @@ TSourceWindow ::~TSourceWindow() = default;
 
 // Only handle broadcast events in here for now.
 void TSourceWindow::handleEvent(TEvent &event) {
+  if (event.what == evKeyDown && event.keyDown.keyCode == kbCtrlB) {
+    // Ctrl-B adds a breakpoint from the keyboard too, not only from the
+    // right-click menu.
+    if (debug_->attached()) {
+      event.what = evCommand;
+      event.message.command = cmBreakpointAdd;
+      event.message.infoPtr = nullptr;
+    } else {
+      clearEvent(event);
+      return;
+    }
+  }
   if (event.what != evBroadcast && event.what != evCommand) {
     TWindow::handleEvent(event);
     return;
@@ -131,19 +144,32 @@ void TSourceWindow::handleEvent(TEvent &event) {
     return;
   } break;
   case cmDebugSourceChanged:
+    if (!debug_->source_module().empty()) {
+      module_ = debug_->source_module();
+    }
     fp->SetText(debug_->source());
+    UpdateTitle();
     UpdateLineColorMap();
     fp->draw();
     clearEvent(event);
     return;
   case cmBroadcastDebugStateChanged: {
-    const auto &s = debug_->state();
-    if (event.message.infoInt != eventDebugStateChangedNoUpdateLocation) {
+    const auto s = debug_->state();
+    if (debug_->attached() && !s.module.empty() && !SameModule(s.module, debug_->source_module())) {
+      // The script moved into another file (an IMPORTed one, or back out of
+      // one): show that file's source before moving to the location.
+      if (debug_->UpdateSource(s.module, false)) {
+        fp->SetText(debug_->source());
+      }
+      module_ = s.module;
+      fp->SetSelectedPosition(s.pos, s.row, s.col);
+    } else if (event.message.infoInt != eventDebugStateChangedNoUpdateLocation) {
       fp->SetSelectedPosition(s.pos, s.row, s.col);
     }
     if (!s.module.empty()) {
       module_ = s.module;
     }
+    UpdateTitle();
     UpdateLineColorMap();
     fp->draw();
     if (debug_->attached()) {
@@ -195,8 +221,27 @@ void TSourceWindow::setState(ushort state, Boolean enable) {
 void TSourceWindow::UpdateLineColorMap() {
   std::map<int, int> m;
   for (const auto& b : debug_->breakpoints().breakpoints) {
-    m[b.line] = 12; // breakpoint
+    // A breakpoint without a module is in whichever module is shown.
+    if (b.module.empty() || module_.empty() || SameModule(b.module, module_)) {
+      m[b.line] = 12; // breakpoint
+    }
   }
   fp->setLineColorMap(m);
+}
+
+void TSourceWindow::UpdateTitle() {
+  const auto s = debug_->state();
+  auto t = fmt::format("Module: '{}'", module_);
+  if (debug_->attached() && !s.status.empty()) {
+    t += fmt::format(" [{}]", s.status);
+  }
+  if (title && t == title) {
+    return;
+  }
+  delete[] const_cast<char*>(title);
+  title = newStr(t.c_str());
+  if (frame) {
+    frame->drawView();
+  }
 }
 

@@ -19,6 +19,7 @@
 #include "strings.h"
 #include "commands.h"
 #include "fmt/format.h"
+#include <cctype>
 #include <string>
 #include <optional>
 
@@ -39,13 +40,70 @@ DebugProtocol::~DebugProtocol() {
 }
 
 
-bool DebugProtocol::UpdateSource() {
-  if (auto source = Get("source")) {
+namespace {
+std::string EncodeQueryValue(const std::string& s) {
+  std::string out;
+  for (const unsigned char c : s) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out += fmt::format("%{:02X}", c);
+    }
+  }
+  return out;
+}
+} // namespace
+
+bool SameModule(const std::string& a, const std::string& b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); i++) {
+    auto ca = static_cast<unsigned char>(a[i] == '\\' ? '/' : a[i]);
+    auto cb = static_cast<unsigned char>(b[i] == '\\' ? '/' : b[i]);
+    if (std::tolower(ca) != std::tolower(cb)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool DebugProtocol::UpdateSource(const std::string& module, bool fireEvent) {
+  const auto st = state();
+  const auto m = !module.empty() ? module : (st.module.empty() ? st.initial_module : st.module);
+  auto path = std::string("source");
+  if (!m.empty()) {
+    path += "?module=" + EncodeQueryValue(m);
+  }
+  auto source = Get(path);
+  if (!source && !m.empty()) {
+    // Older BBSs don't take a module, and answer with the current one.
+    source = Get("source");
+  }
+  if (source) {
     source_ = source.value();
-    message(app_, evBroadcast, cmDebugSourceChanged, 0);
+    source_module_ = m;
+    if (fireEvent) {
+      message(app_, evBroadcast, cmDebugSourceChanged, 0);
+    }
     return true;
   }
   return false;
+}
+
+DebugState DebugProtocol::state() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return state_;
+}
+
+std::vector<Variable> DebugProtocol::vars() {
+  std::lock_guard<std::mutex> lock(mu_);
+  return variables_;
+}
+
+std::vector<std::string> DebugProtocol::stack() {
+  std::lock_guard<std::mutex> lock(mu_);
+  return stack_;
 }
 
 using json = nlohmann::json;
@@ -60,6 +118,8 @@ bool DebugProtocol::UpdateState(const std::string& s, bool fireEvent) {
     state_.pos = loc["pos"].get<int>();
     state_.row = loc["row"].get<int>();
     state_.col = loc["col"].get<int>();
+    // Only sent by the wwivbasic engine.
+    state_.status = j.value("state", "");
 
     const auto& jvars = j["vars"];
     variables_.clear();
@@ -112,6 +172,7 @@ void DebugProtocol::set_attached(bool a) {
   if (!attached_) {
     variables_.clear();
     source_.clear();
+    source_module_.clear();
     stack_.clear();
     state_.clear();
     // make all breakpoints local
@@ -206,6 +267,24 @@ bool DebugProtocol::Run() {
   }
   if (auto state = Post("run")) {
     return UpdateState(state.value());
+  }
+  return UpdateState();
+}
+
+bool DebugProtocol::Stop() {
+  if (!attached()) {
+    return false;
+  }
+  if (auto state = Post("stop")) {
+    UpdateState(state.value(), false);
+    {
+      // The answer is the state from before stopping. The script is ending
+      // now, so poll for it finishing as for a running script.
+      std::lock_guard<std::mutex> lock(mu_);
+      state_.status = "running";
+    }
+    message(app_, evBroadcast, cmBroadcastDebugStateChanged, 0);
+    return true;
   }
   return UpdateState();
 }
@@ -331,10 +410,11 @@ void Breakpoints::UpdateRemote(const nlohmann::json& b) {
   for (auto it = breakpoints.begin(); it != breakpoints.end(); ++it) {
     auto& lb = *it;
     if (lb.remote_id == remote_id) {
-      // Have one already on the server
+      // Have one already on the server, keep its hit count current.
+      lb.hit_count = static_cast<int>(hit_count);
       return;
     }
-    else if ((lb.module.empty() || lb.module == module) && lb.line == line && typ == "line") {
+    else if ((lb.module.empty() || SameModule(lb.module, module)) && lb.line == line && typ == "line") {
       // Matching one on the server without the id.
       // Remove it and add it at the bottom.
       it = breakpoints.erase(it);
@@ -355,7 +435,7 @@ void Breakpoints::UpdateRemote(const nlohmann::json& b) {
 
 void Breakpoints::NewLocalLine(const std::string& module, int line) {
   for (auto& lb : breakpoints) {
-    if ((lb.module.empty() || lb.module == module) && lb.line == line) {
+    if ((lb.module.empty() || SameModule(lb.module, module)) && lb.line == line) {
       // Matching one, not on server.
       // TODO(rushfan): Push this one to the server and update ID
       return;
