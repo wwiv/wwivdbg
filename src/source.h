@@ -56,6 +56,8 @@ public:
   void SetText(const std::string &text);
   virtual void setState(ushort aState, Boolean enable);
   void UpdateLineColorMap();
+  // Shows the module and, while attached, the script's state.
+  void UpdateTitle();
 
 private:
   TSourcePane* fp;

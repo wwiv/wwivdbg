@@ -111,13 +111,21 @@ void TDebuggerApp::idle() {
     need_update_message_ = false;
     async_update_remote_error_ = false;
   }
+  bool moved = false;
+  {
+    std::lock_guard lock(idle_mu_);
+    moved = need_location_update_;
+    need_location_update_ = false;
+  }
   if (error) {
     // handle remote detaching.
     message(this, evBroadcast, cmDebugDetached, 0);
   } else if (update) {
-    // handle updates if no errors.
+    // handle updates if no errors. Only move the cursor when the script
+    // moved (such as stopping at a breakpoint after Run), so that polling
+    // doesn't take the cursor away from where the user put it.
     messageInt(this, evBroadcast, cmBroadcastDebugStateChanged,
-      eventDebugStateChangedNoUpdateLocation);
+               moved ? eventDebugStateChangedNormal : eventDebugStateChangedNoUpdateLocation);
   }
 }
 
@@ -220,6 +228,7 @@ TDebuggerApp::TDebuggerApp(int argc, char **argv)
   attached_cmds_ += cmDebugRun;
   attached_cmds_ += cmDebugStepOver;
   attached_cmds_ += cmDebugTraceIn;
+  attached_cmds_ += cmDebugStop;
   disableCommands(attached_cmds_);
 
   detached_cmds_ += cmDebugAttach;
@@ -227,27 +236,37 @@ TDebuggerApp::TDebuggerApp(int argc, char **argv)
 
   last_state_update = std::chrono::steady_clock::now();
   idle_thread = std::thread([this] {
+  auto last_poll = steady_clock::now() - hours(1);
   while (true) {
-    if (debug_->attached()) {
-      auto s = debug_->GetState();
-      if (!s.second) {
-        // No error, update the state.
-        debug_->UpdateState(s.first, false);
-        std::lock_guard lock(idle_mu_);
-        need_update_message_ = true;
-      }
-      else if (s.second) {
-        std::lock_guard lock(idle_mu_);
-        async_update_remote_error_ = true;
-      }
-    }
     {
       std::lock_guard lock(idle_mu_);
       if (async_thread_need_to_exit_) {
         return;
       }
     }
-    std::this_thread::sleep_for(std::chrono::seconds(5));
+    // Poll often while the script runs, so stopping at a breakpoint shows
+    // up quickly, and slowly otherwise.
+    const auto before = debug_->state();
+    const auto interval = before.running() ? milliseconds(500) : milliseconds(5000);
+    if (debug_->attached() && steady_clock::now() - last_poll >= interval) {
+      last_poll = steady_clock::now();
+      auto s = debug_->GetState();
+      if (!s.second) {
+        // No error, update the state.
+        debug_->UpdateState(s.first, false);
+        const auto after = debug_->state();
+        const auto moved = before.module != after.module || before.row != after.row ||
+                           before.col != after.col;
+        std::lock_guard lock(idle_mu_);
+        need_update_message_ = true;
+        need_location_update_ = need_location_update_ || moved;
+      }
+      else if (s.second) {
+        std::lock_guard lock(idle_mu_);
+        async_update_remote_error_ = true;
+      }
+    }
+    std::this_thread::sleep_for(milliseconds(100));
   }
   });
 
@@ -324,6 +343,24 @@ void TDebuggerApp::handleBroadcast(TEvent &event) {
     message(this, evBroadcast, cmBroadcastDebugStateChanged, 0);
   }
   break;
+  case cmBroadcastDebugStateChanged: {
+    // Once the script has finished there's nothing left to run or step;
+    // only Detach stays on.
+    if (debug_->attached()) {
+      TCommandSet running;
+      running += cmDebugRun;
+      running += cmDebugStepOver;
+      running += cmDebugTraceIn;
+      running += cmDebugStop;
+      if (debug_->state().finished()) {
+        disableCommands(running);
+      } else {
+        enableCommands(running);
+      }
+    }
+    // Other views need this too.
+    return;
+  }
   default:
     return;
   }
@@ -366,6 +403,11 @@ void TDebuggerApp::handleCommand(TEvent &event) {
   case cmDebugStepOver:
     if (!debug_->StepOver()) {
       messageBox("Error response from StepOver", mfOKButton | mfError);
+    }
+    break;
+  case cmDebugStop:
+    if (!debug_->Stop()) {
+      messageBox("Error response from Stop", mfOKButton | mfError);
     }
     break;
   case cmDebugAttach: {

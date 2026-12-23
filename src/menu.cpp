@@ -88,6 +88,7 @@ TMenuBar *CreateMenuBar(TRect &r) {
     *new TMenuItem("~R~un", cmDebugRun, kbF9, hcNoContext, "F9") +
     *new TMenuItem("~T~race Into", cmDebugTraceIn, kbF7, hcNoContext, "F7") +
     *new TMenuItem("~S~tep Over", cmDebugStepOver, kbF8, hcNoContext, "F8") +
+    *new TMenuItem("St~o~p Script", cmDebugStop, kbCtrlF2, hcNoContext, "Ctrl-F2") +
     newLine() +
     *new TMenuItem("~A~ttach to BBS", cmDebugAttach, kbNoKey) +
     *new TMenuItem("D~e~tach from BBS", cmDebugDetach, kbNoKey) +
